@@ -26,9 +26,6 @@ yarn-error.log*
 .env.*
 !.env.example
 
-/datasets/processed/
-datasets/
-
 .DS_Store
 Thumbs.db
 .idea/
