@@ -1,6 +1,10 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
+
+
+SentimentLabel = Literal["negative", "neutral", "positive"]
 
 
 class SentimentRequest(BaseModel):
@@ -18,5 +22,21 @@ class SentimentRequest(BaseModel):
 
 class SentimentResponse(BaseModel):
     text: str
-    sentiment: Literal["negative", "neutral", "positive"]
+    sentiment: SentimentLabel
     sentiment_id: int
+    prediction_id: int
+
+
+class SentimentHistoryItem(BaseModel):
+    prediction_id: int
+    text: str
+    sentiment: SentimentLabel
+    sentiment_id: int
+    created_at: datetime
+
+
+class SentimentStatsResponse(BaseModel):
+    total_predictions: int
+    negative: int
+    neutral: int
+    positive: int

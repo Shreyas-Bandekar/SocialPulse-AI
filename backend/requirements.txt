@@ -4,3 +4,6 @@ joblib==1.4.2
 numpy==2.2.3
 scikit-learn==1.6.1
 scipy==1.15.2
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.10
+python-dotenv==1.2.4
