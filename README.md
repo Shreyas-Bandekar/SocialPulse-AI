@@ -1,33 +1,163 @@
 # SocialPulse AI
 
-SocialPulse AI is a college mini-project for exploring social media discussions through an easy-to-use analytics website. Users will be able to enter a topic or hashtag, choose a data source and time period, and view analysis without needing to create or upload a CSV file.
+SocialPulse AI is a sentiment-analysis project for social media text. Its current
+version combines a trained machine-learning model, a FastAPI backend, PostgreSQL
+storage, and a React dashboard.
 
-## Project goals
+## What is available
 
-- Collect publicly available posts from Bluesky when the service is available.
-- Prepare and analyze the project's existing datasets for clearly labelled sample demonstrations and development.
-- Offer CSV upload only as an optional feature.
-- Present sentiment, trending topics, engagement and other insights in an interactive dashboard.
-- Avoid presenting unavailable data or unsupported demographic and social-network conclusions as facts.
+- Data cleaning and exploratory analysis notebooks.
+- Baseline and optimized sentiment-model experiments.
+- A saved, optimized **LinearSVC** model and its matching word- and
+  character-level TF-IDF vectorizer.
+- A FastAPI service that loads the optimized model once at startup, predicts
+  sentiment, and stores predictions in PostgreSQL.
+- A React dashboard for sentiment analysis, statistics, charts, and prediction
+  history.
 
-## Planned technology
+The API uses the optimized model only. The baseline model is retained as a
+separate project artifact and is not used by the API. The current model does
+not return a confidence score.
 
-- **Frontend:** React, Tailwind CSS and Recharts
-- **Backend:** Python and FastAPI
-- **Database:** PostgreSQL
-- **Data and analysis:** Pandas, scikit-learn and suitable NLP libraries
-- **Live social data:** Bluesky API
+## Sentiment labels
 
-## Planned pages
+| ID | Label |
+| ---: | --- |
+| 0 | Negative |
+| 1 | Neutral |
+| 2 | Positive |
 
-- Home and topic search
-- Analysis options
-- Analytics dashboard
-- Sample data explorer
-- About the project
+## Project structure
 
-## Development plan
+```text
+backend/
+  app/
+    main.py
+    schemas.py
+    database.py
+    db_models.py
+    services/
+frontend/
+  src/
+    api/
+    components/
+models/
+  best_sentiment_model/
+  baseline/
+notebooks/
+datasets/
+.env.example
+requirements-model-verification.txt
+```
 
-The project will be built incrementally: inspect the supplied datasets, establish the project structure and database, implement dataset processing and API endpoints, then develop the frontend and analytics features. Live data collection, dashboard integration and testing will follow.
+The backend dependencies are listed in `backend/requirements.txt`; frontend
+dependencies and scripts are in `frontend/package.json`.
 
-Dataset files are intended for development, model evaluation and sample demonstrations. Dashboard results should clearly indicate whether they came from live Bluesky data or a historical sample dataset.
+## Requirements
+
+- Python 3.13 and the existing project virtual environment (`.venv`).
+- Node.js and npm.
+- PostgreSQL with a database named `socialpulse_ai`.
+
+The API does not create the PostgreSQL database. It creates the
+`sentiment_predictions` table at startup if that table is missing.
+
+## Run locally
+
+Run the backend and frontend in separate terminals from the project root.
+
+### 1. Configure and start the backend
+
+Activate the virtual environment and install backend dependencies:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+```
+
+On the first setup only, create a local environment file from the example:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set `DATABASE_URL` to your PostgreSQL connection. Keep the
+credentials private; `.env` is ignored by Git. Do not replace an existing
+`.env` file when it already contains your local configuration.
+
+Start the API from the project root:
+
+```bash
+python -m uvicorn app.main:app --app-dir backend --reload
+```
+
+- API: <http://127.0.0.1:8000>
+- Interactive API documentation: <http://127.0.0.1:8000/docs>
+
+### 2. Configure and start the frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+```
+
+On the first setup only, create the frontend environment file:
+
+```bash
+cp .env.example .env
+```
+
+`VITE_API_BASE_URL` defaults to `http://127.0.0.1:8000`. Start the dashboard:
+
+```bash
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>. The frontend `.env` should contain only frontend
+configuration; never put database credentials there.
+
+## API endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | API welcome message |
+| `GET` | `/health` | API, model, and database status |
+| `GET` | `/api/sentiment/model-info` | Model name and supported labels |
+| `POST` | `/api/sentiment/predict` | Predict sentiment and save the result |
+| `GET` | `/api/sentiment/history` | Retrieve saved predictions |
+| `GET` | `/api/sentiment/stats` | Retrieve sentiment counts |
+
+Example prediction request:
+
+```json
+{
+  "text": "I absolutely love this new product!"
+}
+```
+
+The response includes the original text, sentiment label, sentiment ID, and
+database prediction ID. Empty or whitespace-only text is rejected. No
+confidence score is returned.
+
+## Development checks
+
+From the project root:
+
+```bash
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+If the API health response is degraded, check that PostgreSQL is running and
+that `DATABASE_URL` in the root `.env` points to the existing `socialpulse_ai`
+database. The API can start without PostgreSQL, but database-backed endpoints
+will be unavailable.
+
+## Next steps
+
+The current dashboard analyzes text submitted by the user. Live Bluesky data
+collection, topic and time-range filters, trending-topic and engagement
+analytics, and optional CSV upload are future extensions; they are not part of
+the current implementation.
