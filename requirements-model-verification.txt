@@ -1,0 +1,5 @@
+# Pinned to the scikit-learn version recorded in the serialized artifacts.
+joblib==1.4.2
+numpy==2.2.3
+scikit-learn==1.6.1
+scipy==1.15.2
