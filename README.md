@@ -161,7 +161,7 @@ The dashboard includes a Live Data Collection section for read-only public
 Bluesky searches. Configure the optional Bluesky variables in `.env`:
 
 ```text
-BLUESKY_API_BASE_URL=https://public.api.bsky.app
+BLUESKY_API_BASE_URL=https://api.bsky.app
 BLUESKY_REQUEST_TIMEOUT_SECONDS=15
 BLUESKY_AUTHOR_HASH_SALT=replace-with-a-local-random-salt
 ```

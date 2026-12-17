@@ -20,6 +20,8 @@ function LiveDataCollection() {
   const [collectedPosts, setCollectedPosts] = useState([])
   const [status, setStatus] = useState(null)
   const [stats, setStats] = useState(null)
+  const [nextCursor, setNextCursor] = useState(null)
+  const [searchPerformed, setSearchPerformed] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [collecting, setCollecting] = useState(false)
@@ -59,9 +61,13 @@ function LiveDataCollection() {
       const response = await apiClient.get('/api/bluesky/search', {
         params: { query: query.trim(), limit: 25 },
       })
+      setSearchPerformed(true)
       setSearchResults(response.data.posts)
+      setNextCursor(response.data.cursor)
     } catch (requestError) {
       setSearchResults([])
+      setNextCursor(null)
+      setSearchPerformed(true)
       setError(getApiErrorMessage(requestError))
     } finally {
       setLoading(false)
@@ -80,6 +86,7 @@ function LiveDataCollection() {
       await apiClient.post('/api/bluesky/collect', {
         query: query.trim(),
         limit: 25,
+        cursor: nextCursor,
       })
       await loadDashboardData()
     } catch (requestError) {
@@ -180,6 +187,13 @@ function LiveDataCollection() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+      {searchPerformed && searchResults.length === 0 && !error && (
+        <div className="history-empty live-no-results">
+          <span className="empty-chart-icon" aria-hidden="true">◎</span>
+          <p className="empty-title">No posts found</p>
+          <p>Try another keyword or hashtag.</p>
         </div>
       )}
 

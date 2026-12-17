@@ -80,3 +80,36 @@ def test_search_rejects_unexpected_response():
         assert False, "Expected BlueskyAPIError"
     except BlueskyAPIError:
         pass
+
+
+def test_search_falls_back_when_configured_host_returns_403(monkeypatch):
+    monkeypatch.setenv(
+        "BLUESKY_API_BASE_URL",
+        "https://public.api.bsky.app",
+    )
+
+    def mock_response(request):
+        if "public.api.bsky.app" in str(request.url):
+            return httpx.Response(403, text="blocked")
+        return httpx.Response(
+            200,
+            json={
+                "cursor": None,
+                "posts": [
+                    {
+                        "uri": "at://did:plc:test/app.bsky.feed.post/2",
+                        "record": {"text": "Python and Bluesky"},
+                        "author": {"did": "did:plc:test"},
+                        "likeCount": 1,
+                        "repostCount": 0,
+                        "replyCount": 0,
+                    }
+                ],
+            },
+        )
+
+    result = BlueskyService(
+        transport=httpx.MockTransport(mock_response)
+    ).search("python", 25)
+
+    assert result["posts"][0]["text"] == "Python and Bluesky"

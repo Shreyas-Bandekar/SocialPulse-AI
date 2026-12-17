@@ -10,6 +10,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 DEFAULT_BLUESKY_API_BASE_URL = "https://public.api.bsky.app"
+FALLBACK_BLUESKY_API_BASE_URL = "https://api.bsky.app"
 
 
 class BlueskyAPIError(RuntimeError):
@@ -27,10 +28,19 @@ class BlueskyRateLimitError(BlueskyAPIError):
 
 class BlueskyService:
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        self.base_url = os.getenv(
+        configured_base_url = os.getenv(
             "BLUESKY_API_BASE_URL",
             DEFAULT_BLUESKY_API_BASE_URL,
         ).rstrip("/")
+        candidate_urls = [configured_base_url]
+        for fallback_url in (
+            FALLBACK_BLUESKY_API_BASE_URL,
+            DEFAULT_BLUESKY_API_BASE_URL,
+        ):
+            if fallback_url not in candidate_urls:
+                candidate_urls.append(fallback_url)
+        self.base_urls = candidate_urls
+        self.base_url = candidate_urls[0]
         try:
             self.timeout = float(
                 os.getenv("BLUESKY_REQUEST_TIMEOUT_SECONDS", "15")
@@ -115,26 +125,49 @@ class BlueskyService:
         if cursor:
             params["cursor"] = cursor
 
-        try:
-            with self._client() as client:
-                response = client.get(
-                    f"{self.base_url}/xrpc/app.bsky.feed.searchPosts",
-                    params=params,
-                )
-        except httpx.TimeoutException as exc:
-            raise BlueskyAPIError("Bluesky timed out while searching posts.") from exc
-        except httpx.RequestError as exc:
-            raise BlueskyAPIError(
-                "Could not connect to the Bluesky API."
-            ) from exc
+        response: httpx.Response | None = None
+        timeout = False
+        connection_error = False
+        for base_url in self.base_urls:
+            try:
+                with self._client() as client:
+                    response = client.get(
+                        f"{base_url}/xrpc/app.bsky.feed.searchPosts",
+                        params=params,
+                    )
+            except httpx.TimeoutException:
+                timeout = True
+                continue
+            except httpx.RequestError:
+                connection_error = True
+                continue
 
-        if response.status_code == 429:
-            raise BlueskyRateLimitError(
-                response.headers.get("Retry-After")
-            )
-        if response.status_code >= 400:
+            if response.status_code == 429:
+                raise BlueskyRateLimitError(
+                    response.headers.get("Retry-After")
+                )
+            if response.status_code in (403, 404, 502, 503, 504):
+                continue
+            if response.status_code >= 400:
+                raise BlueskyAPIError(
+                    f"Bluesky API returned HTTP {response.status_code}."
+                )
+            break
+        else:
+            response = None
+
+        if response is None or response.status_code >= 400:
+            if timeout:
+                raise BlueskyAPIError(
+                    "Bluesky timed out while searching posts."
+                )
+            if connection_error:
+                raise BlueskyAPIError(
+                    "Could not connect to the Bluesky API."
+                )
             raise BlueskyAPIError(
-                f"Bluesky API returned HTTP {response.status_code}."
+                "Bluesky API is unavailable or rejected the public search "
+                f"(HTTP {response.status_code if response is not None else 'network error'})."
             )
 
         try:

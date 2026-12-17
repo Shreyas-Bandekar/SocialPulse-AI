@@ -437,6 +437,11 @@ def collect_bluesky_posts(
     run.duplicate_count = duplicate_count
     run.cursor = result["cursor"]
     run.status = "completed"
+    run.error_message = (
+        "No posts found for this search."
+        if len(result["posts"]) == 0
+        else None
+    )
     run.finished_at = datetime.now(timezone.utc)
     try:
         db.commit()
