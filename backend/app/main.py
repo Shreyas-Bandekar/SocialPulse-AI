@@ -337,6 +337,70 @@ def search_bluesky_posts(
     )
 
 
+@app.get(
+    "/api/bluesky/feed",
+    response_model=BlueskySearchResult,
+)
+def get_bluesky_feed(
+    request: Request,
+    db: Session | None = Depends(get_db),
+    query: str = Query(default="python", min_length=1, max_length=200),
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=500),
+) -> BlueskySearchResult:
+    normalized_query = query.strip()
+    if not normalized_query:
+        raise HTTPException(
+            status_code=422,
+            detail="Query must not be empty or whitespace-only.",
+        )
+
+    sentiment_service: SentimentService | None = getattr(
+        request.app.state, "sentiment_service", None
+    )
+    if sentiment_service is None or not sentiment_service.is_loaded:
+        raise HTTPException(
+            status_code=503,
+            detail="The sentiment model is not available.",
+        )
+
+    try:
+        result = BlueskyService().search(normalized_query, limit, cursor)
+    except BlueskyRateLimitError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
+        ) from exc
+    except BlueskyAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    collected_uris: set[str] = set()
+    if db is not None and result["posts"]:
+        uris = [post["uri"] for post in result["posts"]]
+        collected_uris = set(
+            db.scalars(
+                select(CollectedBlueskyPost.uri).where(
+                    CollectedBlueskyPost.uri.in_(uris)
+                )
+            ).all()
+        )
+
+    posts: list[BlueskySearchPostResponse] = []
+    for post in result["posts"]:
+        sentiment_id, sentiment = sentiment_service.predict(post["text"])
+        posts.append(
+            BlueskySearchPostResponse(
+                **post,
+                sentiment=sentiment,
+                sentiment_id=sentiment_id,
+                collected=post["uri"] in collected_uris,
+            )
+        )
+
+    return BlueskySearchResult(cursor=result["cursor"], posts=posts)
+
+
 @app.post(
     "/api/bluesky/collect",
     response_model=BlueskyCollectionResponse,
@@ -372,32 +436,59 @@ def collect_bluesky_posts(
     db.commit()
     db.refresh(run)
 
-    try:
-        result = BlueskyService().search(
-            search_request.query,
-            search_request.limit,
-            search_request.cursor,
-        )
-    except BlueskyRateLimitError as exc:
-        run.status = "failed"
-        run.error_message = str(exc)
-        run.finished_at = datetime.now(timezone.utc)
-        db.commit()
-        raise HTTPException(
-            status_code=429,
-            detail=str(exc),
-            headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
-        ) from exc
-    except BlueskyAPIError as exc:
-        run.status = "failed"
-        run.error_message = str(exc)
-        run.finished_at = datetime.now(timezone.utc)
-        db.commit()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if search_request.posts is not None:
+        result = {
+            "cursor": search_request.cursor,
+            "posts": [
+                {
+                    "uri": post.uri,
+                    "cid": post.cid,
+                    "text": post.text,
+                    "author_hash": post.author_hash,
+                    "post_created_at": post.post_created_at,
+                    "like_count": post.like_count,
+                    "repost_count": post.repost_count,
+                    "reply_count": post.reply_count,
+                    "language": post.language,
+                    "source_platform": "bluesky",
+                }
+                for post in search_request.posts
+            ],
+        }
+    else:
+        try:
+            result = BlueskyService().search(
+                search_request.query,
+                search_request.limit,
+                search_request.cursor,
+            )
+        except BlueskyRateLimitError as exc:
+            run.status = "failed"
+            run.error_message = str(exc)
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(
+                status_code=429,
+                detail=str(exc),
+                headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
+            ) from exc
+        except BlueskyAPIError as exc:
+            run.status = "failed"
+            run.error_message = str(exc)
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     collected_posts: list[CollectedBlueskyPost] = []
     duplicate_count = 0
+    selected_uris = (
+        set(search_request.uris)
+        if search_request.uris is not None
+        else None
+    )
     for normalized in result["posts"]:
+        if selected_uris is not None and normalized["uri"] not in selected_uris:
+            continue
         existing = db.scalars(
             select(CollectedBlueskyPost)
             .where(CollectedBlueskyPost.uri == normalized["uri"])
@@ -437,11 +528,7 @@ def collect_bluesky_posts(
     run.duplicate_count = duplicate_count
     run.cursor = result["cursor"]
     run.status = "completed"
-    run.error_message = (
-        "No posts found for this search."
-        if len(result["posts"]) == 0
-        else None
-    )
+    run.error_message = None
     run.finished_at = datetime.now(timezone.utc)
     try:
         db.commit()

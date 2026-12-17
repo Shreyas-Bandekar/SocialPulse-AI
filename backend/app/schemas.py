@@ -42,12 +42,35 @@ class SentimentStatsResponse(BaseModel):
     positive: int
 
 
+class BlueskyCollectPostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uri: str
+    cid: str | None = None
+    text: str
+    author_hash: str
+    post_created_at: datetime | None = None
+    like_count: int = 0
+    repost_count: int = 0
+    reply_count: int = 0
+    language: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def text_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Text must not be empty.")
+        return value.strip()
+
+
 class BlueskySearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str
     limit: int = 25
     cursor: str | None = None
+    uris: list[str] | None = None
+    posts: list[BlueskyCollectPostRequest] | None = None
 
     @field_validator("query")
     @classmethod
@@ -86,14 +109,20 @@ class CollectedBlueskyPostResponse(BaseModel):
 
 class BlueskySearchPostResponse(BaseModel):
     uri: str
+    cid: str | None = None
     text: str
     author_hash: str
+    author_handle: str | None = None
+    author_display_name: str | None = None
     post_created_at: datetime | None
     like_count: int
     repost_count: int
     reply_count: int
     language: str | None
     source_platform: str = "bluesky"
+    sentiment: SentimentLabel | None = None
+    sentiment_id: int | None = None
+    collected: bool = False
 
 
 class BlueskySearchResult(BaseModel):

@@ -157,8 +157,10 @@ will be unavailable.
 
 ## Bluesky live data collection
 
-The dashboard includes a Live Data Collection section for read-only public
-Bluesky searches. Configure the optional Bluesky variables in `.env`:
+The dashboard includes a dedicated Bluesky Explorer page for read-only public
+Bluesky discovery. It supports searching, fetching, sentiment filtering,
+cursor pagination, engagement details, refreshes, and selected-post collection.
+Configure the optional Bluesky variables in `.env`:
 
 ```text
 BLUESKY_API_BASE_URL=https://api.bsky.app
@@ -171,6 +173,7 @@ Bluesky endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/bluesky/search` | Search public posts |
+| `GET` | `/api/bluesky/feed` | Fetch fresh posts with sentiment and collection status |
 | `POST` | `/api/bluesky/collect` | Search and persist posts with sentiment |
 | `GET` | `/api/bluesky/posts` | Retrieve collected posts |
 | `GET` | `/api/bluesky/stats` | Retrieve collected-post sentiment and run counts |

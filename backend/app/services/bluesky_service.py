@@ -107,6 +107,8 @@ class BlueskyService:
             "cid": post.get("cid") if isinstance(post.get("cid"), str) else None,
             "text": text,
             "author_hash": self._author_hash(author),
+            "author_handle": author.get("handle") if isinstance(author.get("handle"), str) else None,
+            "author_display_name": author.get("displayName") if isinstance(author.get("displayName"), str) else None,
             "post_created_at": self._parse_timestamp(record.get("createdAt")),
             "like_count": self._safe_count(post, "likeCount"),
             "repost_count": self._safe_count(post, "repostCount"),

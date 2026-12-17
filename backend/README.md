@@ -51,6 +51,7 @@ SOCIALPULSE_CORS_ORIGINS=http://localhost:3000,http://localhost:5173
   `offset` query parameters).
 - `GET /api/sentiment/stats` — return counts for each sentiment.
 - `GET /api/bluesky/search` — search public Bluesky posts.
+- `GET /api/bluesky/feed` — fetch fresh posts with sentiment and collection status.
 - `POST /api/bluesky/collect` — collect public posts and store sentiment.
 - `GET /api/bluesky/posts` — return collected Bluesky posts.
 - `GET /api/bluesky/stats` — return Bluesky collection statistics.

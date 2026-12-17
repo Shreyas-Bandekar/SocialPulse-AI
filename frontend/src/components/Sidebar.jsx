@@ -3,7 +3,7 @@ const navigationItems = [
   { id: 'analyzer', label: 'Sentiment analyzer', symbol: '✳' },
   { id: 'analytics', label: 'Analytics', symbol: '▥' },
   { id: 'history', label: 'History', symbol: '◷' },
-  { id: 'live-data', label: 'Live data collection', symbol: '◎' },
+  { id: 'bluesky', label: 'Bluesky Explorer', symbol: '◎' },
 ]
 
 function Sidebar({ activeSection, onNavigate }) {

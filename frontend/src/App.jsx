@@ -6,7 +6,7 @@ import SentimentAnalyzer from './components/SentimentAnalyzer'
 import SentimentCharts from './components/SentimentCharts'
 import Sidebar from './components/Sidebar'
 import StatCard from './components/StatCard'
-import LiveDataCollection from './components/LiveDataCollection'
+import BlueskyExplorer from './components/BlueskyExplorer'
 
 async function fetchStats() {
   try {
@@ -38,7 +38,9 @@ async function fetchHealth() {
 }
 
 function App() {
-  const [activeSection, setActiveSection] = useState('overview')
+  const [activeSection, setActiveSection] = useState(
+    window.location.hash.replace('#/', '#') === '#bluesky' ? 'bluesky' : 'overview'
+  )
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(true)
   const [healthError, setHealthError] = useState('')
@@ -48,6 +50,21 @@ function App() {
   const [historyLoading, setHistoryLoading] = useState(true)
   const [statsError, setStatsError] = useState('')
   const [historyError, setHistoryError] = useState('')
+
+  useEffect(() => {
+    function handleHashChange() {
+      setActiveSection(
+        window.location.hash.replace('#/', '#') === '#bluesky' ? 'bluesky' : 'overview'
+      )
+    }
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
+  }, [])
+
+  function navigateToSection(section) {
+    setActiveSection(section)
+    window.location.hash = section === 'bluesky' ? 'bluesky' : section
+  }
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true)
@@ -156,7 +173,7 @@ function App() {
     <div className="app-shell">
       <Sidebar
         activeSection={activeSection}
-        onNavigate={setActiveSection}
+        onNavigate={navigateToSection}
       />
       <div className="dashboard-shell">
         <header className="topbar">
@@ -176,6 +193,10 @@ function App() {
         </header>
 
         <main className="dashboard-main">
+          {activeSection === 'bluesky' ? (
+            <BlueskyExplorer />
+          ) : (
+            <>
           <section id="overview" className="dashboard-section">
             <div className="section-heading">
               <div>
@@ -247,19 +268,6 @@ function App() {
             />
           </section>
 
-          <section id="live-data" className="dashboard-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">BLUESKY / LIVE DATA</p>
-                <h2>Live data collection</h2>
-                <p className="section-description">
-                  Search public posts and save them with sentiment predictions.
-                </p>
-              </div>
-            </div>
-            <LiveDataCollection />
-          </section>
-
           <section id="history" className="dashboard-section">
             <div className="section-heading">
               <div>
@@ -282,6 +290,8 @@ function App() {
             <span>SocialPulse AI</span>
             <span>Powered by your optimized sentiment model</span>
           </footer>
+            </>
+          )}
         </main>
       </div>
     </div>

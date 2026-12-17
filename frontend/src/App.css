@@ -898,6 +898,274 @@
   }
 }
 
+.bluesky-explorer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bluesky-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px;
+  border: 1px solid #e8eaf1;
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 92% 15%, rgb(129 116 216 / 16%), transparent 24%),
+    linear-gradient(135deg, #fff, #fafaff);
+}
+
+.bluesky-hero h2 {
+  margin: 0 0 7px;
+  color: #252938;
+  font-size: 26px;
+}
+
+.bluesky-hero p:last-child {
+  margin: 0;
+  color: #858b99;
+  font-size: 11px;
+}
+
+.bluesky-live-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #73798a;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.bluesky-search-panel,
+.bluesky-toolbar {
+  border: 1px solid #e8eaf1;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.bluesky-search-panel {
+  padding: 16px;
+}
+
+.bluesky-search-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bluesky-search-input {
+  height: 42px;
+  min-width: 220px;
+  flex: 1;
+  padding: 0 13px;
+  border: 1px solid #dde1eb;
+  border-radius: 9px;
+  color: #34394a;
+  outline: none;
+  font-size: 12px;
+}
+
+.bluesky-search-input:focus {
+  border-color: #8174d8;
+  box-shadow: 0 0 0 3px rgb(129 116 216 / 10%);
+}
+
+.bluesky-notice {
+  margin: 0;
+}
+
+.bluesky-status {
+  border: 1px solid #dce8e2;
+  border-radius: 9px;
+  color: #557064;
+  background: #f4faf7;
+}
+
+.bluesky-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+}
+
+.bluesky-summary,
+.bluesky-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bluesky-summary span {
+  color: #8a8fa0;
+  font-size: 10px;
+}
+
+.bluesky-summary strong {
+  color: #34394a;
+}
+
+.bluesky-controls select {
+  height: 36px;
+  border: 1px solid #e2e4ec;
+  border-radius: 8px;
+  color: #626979;
+  background: #fff;
+  font-size: 10px;
+}
+
+.bluesky-feed {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.bluesky-card {
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #e8eaf1;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 7px 24px rgb(38 43 74 / 4%);
+}
+
+.bluesky-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bluesky-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #8274ee, #5f55c8);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.bluesky-author {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bluesky-author strong,
+.bluesky-author span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bluesky-author strong {
+  color: #34394a;
+  font-size: 12px;
+}
+
+.bluesky-author span {
+  color: #969baa;
+  font-size: 10px;
+}
+
+.bluesky-post-text {
+  margin: 15px 0;
+  color: #3d4252;
+  font-size: 12px;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bluesky-card-footer,
+.bluesky-card-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #969baa;
+  font-size: 9px;
+}
+
+.bluesky-card-footer {
+  padding-top: 11px;
+  border-top: 1px solid #eff0f4;
+}
+
+.bluesky-engagement {
+  display: flex;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.bluesky-card-status {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f2f3f6;
+}
+
+.bluesky-card-status label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #747b8d;
+}
+
+.bluesky-empty {
+  display: flex;
+  min-height: 260px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e8eaf1;
+  border-radius: 13px;
+  color: #969baa;
+  background: #fff;
+  text-align: center;
+}
+
+.bluesky-empty > span {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 9px;
+  place-items: center;
+  border-radius: 50%;
+  color: #7770cf;
+  background: #f0efff;
+  font-size: 22px;
+}
+
+.bluesky-empty h3 {
+  margin: 0 0 5px;
+  color: #454a5a;
+  font-size: 13px;
+}
+
+.bluesky-empty p {
+  margin: 0;
+  font-size: 10px;
+}
+
+.skeleton-card {
+  min-height: 220px;
+  background: linear-gradient(90deg, #fff, #f3f4f8, #fff);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+}
+
+.bluesky-load-more {
+  align-self: center;
+  min-width: 140px;
+}
+
 @media (max-width: 1050px) {
   .sidebar {
     width: 220px;
@@ -909,6 +1177,22 @@
 
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .bluesky-feed {
+    grid-template-columns: 1fr;
+  }
+
+  .bluesky-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bluesky-controls {
+    width: 100%;
+    flex-wrap: wrap;
   }
 }
 
@@ -987,6 +1271,32 @@
 }
 
 @media (max-width: 520px) {
+  .bluesky-hero {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .bluesky-search-row,
+  .bluesky-summary,
+  .bluesky-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .bluesky-search-input,
+  .bluesky-search-row .primary-button,
+  .bluesky-search-row .quiet-button,
+  .bluesky-controls select,
+  .bluesky-controls .quiet-button {
+    width: 100%;
+  }
+
+  .bluesky-card-footer,
+  .bluesky-card-status {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
   .topbar {
     align-items: flex-start;
     flex-direction: column;
