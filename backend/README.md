@@ -50,6 +50,11 @@ SOCIALPULSE_CORS_ORIGINS=http://localhost:3000,http://localhost:5173
 - `GET /api/sentiment/history` — return recent predictions (`limit` and
   `offset` query parameters).
 - `GET /api/sentiment/stats` — return counts for each sentiment.
+- `GET /api/bluesky/search` — search public Bluesky posts.
+- `POST /api/bluesky/collect` — collect public posts and store sentiment.
+- `GET /api/bluesky/posts` — return collected Bluesky posts.
+- `GET /api/bluesky/stats` — return Bluesky collection statistics.
+- `GET /api/bluesky/status` — return the latest collection-run status.
 
 Whitespace-only text is rejected with HTTP 422. Predictions return the original
 text, sentiment label, class ID, and database prediction ID. No confidence

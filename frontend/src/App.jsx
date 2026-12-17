@@ -6,6 +6,7 @@ import SentimentAnalyzer from './components/SentimentAnalyzer'
 import SentimentCharts from './components/SentimentCharts'
 import Sidebar from './components/Sidebar'
 import StatCard from './components/StatCard'
+import LiveDataCollection from './components/LiveDataCollection'
 
 async function fetchStats() {
   try {
@@ -244,6 +245,19 @@ function App() {
               error={statsError}
               onRetry={() => void loadStats()}
             />
+          </section>
+
+          <section id="live-data" className="dashboard-section">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">BLUESKY / LIVE DATA</p>
+                <h2>Live data collection</h2>
+                <p className="section-description">
+                  Search public posts and save them with sentiment predictions.
+                </p>
+              </div>
+            </div>
+            <LiveDataCollection />
           </section>
 
           <section id="history" className="dashboard-section">

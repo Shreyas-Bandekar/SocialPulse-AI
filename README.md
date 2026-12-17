@@ -155,9 +155,26 @@ that `DATABASE_URL` in the root `.env` points to the existing `socialpulse_ai`
 database. The API can start without PostgreSQL, but database-backed endpoints
 will be unavailable.
 
-## Next steps
+## Bluesky live data collection
 
-The current dashboard analyzes text submitted by the user. Live Bluesky data
-collection, topic and time-range filters, trending-topic and engagement
-analytics, and optional CSV upload are future extensions; they are not part of
-the current implementation.
+The dashboard includes a Live Data Collection section for read-only public
+Bluesky searches. Configure the optional Bluesky variables in `.env`:
+
+```text
+BLUESKY_API_BASE_URL=https://public.api.bsky.app
+BLUESKY_REQUEST_TIMEOUT_SECONDS=15
+BLUESKY_AUTHOR_HASH_SALT=replace-with-a-local-random-salt
+```
+
+Bluesky endpoints:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/bluesky/search` | Search public posts |
+| `POST` | `/api/bluesky/collect` | Search and persist posts with sentiment |
+| `GET` | `/api/bluesky/posts` | Retrieve collected posts |
+| `GET` | `/api/bluesky/stats` | Retrieve collected-post sentiment and run counts |
+| `GET` | `/api/bluesky/status` | Retrieve the latest collection-run status |
+
+Topic and time-range filtering, trending-topic analytics, network analysis,
+and CSV upload remain future extensions.

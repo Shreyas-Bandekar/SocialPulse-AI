@@ -2,12 +2,13 @@ import logging
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import (
@@ -16,12 +17,28 @@ from app.database import (
     create_database_engine,
     get_db,
 )
-from app.db_models import SentimentPrediction
+from app.db_models import (
+    BlueskyCollectionRun,
+    CollectedBlueskyPost,
+    SentimentPrediction,
+)
 from app.schemas import (
+    BlueskyCollectionResponse,
+    BlueskyCollectionStatsResponse,
+    BlueskyCollectionStatusResponse,
+    CollectedBlueskyPostResponse,
+    BlueskySearchPostResponse,
+    BlueskySearchRequest,
+    BlueskySearchResult,
     SentimentHistoryItem,
     SentimentRequest,
     SentimentResponse,
     SentimentStatsResponse,
+)
+from app.services.bluesky_service import (
+    BlueskyAPIError,
+    BlueskyRateLimitError,
+    BlueskyService,
 )
 from app.services.sentiment_service import (
     MODEL_NAME,
@@ -262,4 +279,322 @@ def sentiment_stats(
         negative=counts["negative"],
         neutral=counts["neutral"],
         positive=counts["positive"],
+    )
+
+
+def _collected_post_response(post: CollectedBlueskyPost) -> dict[str, object]:
+    return {
+        "post_id": post.id,
+        "uri": post.uri,
+        "text": post.text,
+        "author_hash": post.author_hash,
+        "post_created_at": post.post_created_at,
+        "like_count": post.like_count,
+        "repost_count": post.repost_count,
+        "reply_count": post.reply_count,
+        "language": post.language,
+        "source_platform": post.source_platform,
+        "sentiment": post.sentiment_label,
+        "sentiment_id": post.sentiment_id,
+        "query": post.query,
+        "collected_at": post.collected_at,
+    }
+
+
+@app.get(
+    "/api/bluesky/search",
+    response_model=BlueskySearchResult,
+)
+def search_bluesky_posts(
+    query: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=25, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=500),
+) -> BlueskySearchResult:
+    normalized_query = query.strip()
+    if not normalized_query:
+        raise HTTPException(
+            status_code=422,
+            detail="Query must not be empty or whitespace-only.",
+        )
+
+    try:
+        result = BlueskyService().search(normalized_query, limit, cursor)
+    except BlueskyRateLimitError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
+        ) from exc
+    except BlueskyAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return BlueskySearchResult(
+        cursor=result["cursor"],
+        posts=[
+            BlueskySearchPostResponse(**post)
+            for post in result["posts"]
+        ],
+    )
+
+
+@app.post(
+    "/api/bluesky/collect",
+    response_model=BlueskyCollectionResponse,
+)
+def collect_bluesky_posts(
+    search_request: BlueskySearchRequest,
+    request: Request,
+    db: Session | None = Depends(get_db),
+) -> BlueskyCollectionResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL is not available. Check the API health status.",
+        )
+
+    sentiment_service: SentimentService | None = getattr(
+        request.app.state, "sentiment_service", None
+    )
+    if sentiment_service is None or not sentiment_service.is_loaded:
+        raise HTTPException(
+            status_code=503,
+            detail="The sentiment model is not available.",
+        )
+
+    run = BlueskyCollectionRun(
+        query=search_request.query,
+        status="running",
+        searched_count=0,
+        collected_count=0,
+        duplicate_count=0,
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    try:
+        result = BlueskyService().search(
+            search_request.query,
+            search_request.limit,
+            search_request.cursor,
+        )
+    except BlueskyRateLimitError as exc:
+        run.status = "failed"
+        run.error_message = str(exc)
+        run.finished_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
+        ) from exc
+    except BlueskyAPIError as exc:
+        run.status = "failed"
+        run.error_message = str(exc)
+        run.finished_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    collected_posts: list[CollectedBlueskyPost] = []
+    duplicate_count = 0
+    for normalized in result["posts"]:
+        existing = db.scalars(
+            select(CollectedBlueskyPost)
+            .where(CollectedBlueskyPost.uri == normalized["uri"])
+            .limit(1)
+        ).first()
+        if existing is not None:
+            duplicate_count += 1
+            continue
+
+        sentiment_id, sentiment = sentiment_service.predict(normalized["text"])
+        post = CollectedBlueskyPost(
+            uri=normalized["uri"],
+            cid=normalized["cid"],
+            text=normalized["text"],
+            author_hash=normalized["author_hash"],
+            post_created_at=normalized["post_created_at"],
+            like_count=normalized["like_count"],
+            repost_count=normalized["repost_count"],
+            reply_count=normalized["reply_count"],
+            language=normalized["language"],
+            source_platform="bluesky",
+            sentiment_label=sentiment,
+            sentiment_id=sentiment_id,
+            query=search_request.query,
+        )
+        try:
+            with db.begin_nested():
+                db.add(post)
+                db.flush()
+        except IntegrityError:
+            duplicate_count += 1
+            continue
+        collected_posts.append(post)
+
+    run.searched_count = len(result["posts"])
+    run.collected_count = len(collected_posts)
+    run.duplicate_count = duplicate_count
+    run.cursor = result["cursor"]
+    run.status = "completed"
+    run.finished_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+        for post in collected_posts:
+            db.refresh(post)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        run.status = "failed"
+        run.error_message = "Could not persist collected Bluesky posts."
+        run.finished_at = datetime.now(timezone.utc)
+        db.commit()
+        logger.exception("Could not persist collected Bluesky posts.")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not persist collected Bluesky posts.",
+        ) from exc
+
+    return BlueskyCollectionResponse(
+        run_id=run.id,
+        query=run.query,
+        status=run.status,
+        searched_count=run.searched_count,
+        collected_count=run.collected_count,
+        duplicate_count=run.duplicate_count,
+        cursor=run.cursor,
+        posts=[
+            post
+            for post in [
+                CollectedBlueskyPostResponse(**_collected_post_response(item))
+                for item in collected_posts
+            ]
+        ],
+    )
+
+
+@app.get(
+    "/api/bluesky/posts",
+    response_model=list[CollectedBlueskyPostResponse],
+)
+def get_collected_bluesky_posts(
+    db: Session | None = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[CollectedBlueskyPostResponse]:
+    if db is None:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL is not available. Check the API health status.",
+        )
+    try:
+        posts = db.scalars(
+            select(CollectedBlueskyPost)
+            .order_by(
+                CollectedBlueskyPost.collected_at.desc(),
+                CollectedBlueskyPost.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Collected Bluesky posts are unavailable.",
+        ) from exc
+
+    return [
+        CollectedBlueskyPostResponse(**_collected_post_response(post))
+        for post in posts
+    ]
+
+
+@app.get(
+    "/api/bluesky/stats",
+    response_model=BlueskyCollectionStatsResponse,
+)
+def get_bluesky_collection_stats(
+    db: Session | None = Depends(get_db),
+) -> BlueskyCollectionStatsResponse:
+    if db is None:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL is not available. Check the API health status.",
+        )
+    try:
+        sentiment_results = db.execute(
+            select(
+                CollectedBlueskyPost.sentiment_label,
+                func.count(CollectedBlueskyPost.id),
+            ).group_by(CollectedBlueskyPost.sentiment_label)
+        ).all()
+        run_count = db.scalar(
+            select(func.count(BlueskyCollectionRun.id))
+        ) or 0
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Bluesky collection statistics are unavailable.",
+        ) from exc
+
+    counts = {"negative": 0, "neutral": 0, "positive": 0}
+    for label, count in sentiment_results:
+        counts[label] = count
+    return BlueskyCollectionStatsResponse(
+        total_posts=sum(counts.values()),
+        negative=counts["negative"],
+        neutral=counts["neutral"],
+        positive=counts["positive"],
+        collection_runs=run_count,
+    )
+
+
+@app.get(
+    "/api/bluesky/status",
+    response_model=BlueskyCollectionStatusResponse,
+)
+def get_bluesky_collection_status(
+    db: Session | None = Depends(get_db),
+) -> BlueskyCollectionStatusResponse:
+    if db is None:
+        return BlueskyCollectionStatusResponse(
+            run_id=None,
+            query=None,
+            status=None,
+            searched_count=0,
+            collected_count=0,
+            duplicate_count=0,
+            started_at=None,
+            finished_at=None,
+            error_message="PostgreSQL is not available.",
+        )
+    run = db.scalars(
+        select(BlueskyCollectionRun)
+        .order_by(
+            BlueskyCollectionRun.started_at.desc(),
+            BlueskyCollectionRun.id.desc(),
+        )
+        .limit(1)
+    ).first()
+    if run is None:
+        return BlueskyCollectionStatusResponse(
+            run_id=None,
+            query=None,
+            status=None,
+            searched_count=0,
+            collected_count=0,
+            duplicate_count=0,
+            started_at=None,
+            finished_at=None,
+            error_message=None,
+        )
+    return BlueskyCollectionStatusResponse(
+        run_id=run.id,
+        query=run.query,
+        status=run.status,
+        searched_count=run.searched_count,
+        collected_count=run.collected_count,
+        duplicate_count=run.duplicate_count,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        error_message=run.error_message,
     )
