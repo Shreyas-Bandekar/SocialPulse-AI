@@ -81,7 +81,6 @@ class BlueskySearchRequest(BaseModel):
             raise ValueError("Query must not exceed 200 characters.")
         return value.strip()
 
-
     @field_validator("limit")
     @classmethod
     def limit_must_be_valid(cls, value: int) -> int:

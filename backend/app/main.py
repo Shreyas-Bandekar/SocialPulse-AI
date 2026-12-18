@@ -574,11 +574,8 @@ def collect_bluesky_posts(
         duplicate_count=run.duplicate_count,
         cursor=run.cursor,
         posts=[
-            post
-            for post in [
-                CollectedBlueskyPostResponse(**_collected_post_response(item))
-                for item in collected_posts
-            ]
+            CollectedBlueskyPostResponse(**_collected_post_response(item))
+            for item in collected_posts
         ],
     )
 

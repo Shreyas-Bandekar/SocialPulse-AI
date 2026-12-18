@@ -48,7 +48,6 @@ function BlueskyExplorer() {
   const [lastRefreshed, setLastRefreshed] = useState(null)
   const [fetchedCount, setFetchedCount] = useState(0)
   const [collectedCount, setCollectedCount] = useState(0)
-  const activeQueryRef = useRef('python')
   const postsRef = useRef([])
   const feedRequestId = useRef(0)
   const activeFeedRequest = useRef(null)
@@ -103,8 +102,7 @@ function BlueskyExplorer() {
     return response.data
   }, [])
 
-  const refreshFeed = useCallback(async (query) => {
-    const searchQuery = query ?? activeQueryRef.current
+  const refreshFeed = useCallback(async (searchQuery) => {
     activeFeedRequest.current?.abort()
     const requestId = ++feedRequestId.current
     const controller = new AbortController()
@@ -163,7 +161,6 @@ function BlueskyExplorer() {
       setError('Enter a keyword or hashtag to search.')
       return
     }
-    activeQueryRef.current = normalizedQuery
     setActiveQuery(normalizedQuery)
     void refreshFeed(normalizedQuery)
   }

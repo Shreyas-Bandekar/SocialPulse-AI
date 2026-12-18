@@ -55,7 +55,6 @@ class BlueskyService:
             if fallback_url not in candidate_urls:
                 candidate_urls.append(fallback_url)
         self.base_urls = candidate_urls
-        self.base_url = candidate_urls[0]
         try:
             self.timeout = float(
                 os.getenv("BLUESKY_REQUEST_TIMEOUT_SECONDS", "15")
