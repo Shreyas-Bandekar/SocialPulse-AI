@@ -36,7 +36,9 @@ from app.schemas import (
     SentimentStatsResponse,
 )
 from app.services.bluesky_service import (
+    BlueskyAccessDeniedError,
     BlueskyAPIError,
+    BlueskyCursorError,
     BlueskyRateLimitError,
     BlueskyService,
 )
@@ -308,7 +310,7 @@ def _collected_post_response(post: CollectedBlueskyPost) -> dict[str, object]:
 def search_bluesky_posts(
     query: str = Query(min_length=1, max_length=200),
     limit: int = Query(default=25, ge=1, le=100),
-    cursor: str | None = Query(default=None, max_length=500),
+    cursor: str | None = Query(default=None, min_length=1, max_length=500),
 ) -> BlueskySearchResult:
     normalized_query = query.strip()
     if not normalized_query:
@@ -325,6 +327,10 @@ def search_bluesky_posts(
             detail=str(exc),
             headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
         ) from exc
+    except BlueskyCursorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BlueskyAccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except BlueskyAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -334,6 +340,9 @@ def search_bluesky_posts(
             BlueskySearchPostResponse(**post)
             for post in result["posts"]
         ],
+        has_more=result["has_more"],
+        fetched_count=result["fetched_count"],
+        error_message=result["error_message"],
     )
 
 
@@ -346,7 +355,7 @@ def get_bluesky_feed(
     db: Session | None = Depends(get_db),
     query: str = Query(default="python", min_length=1, max_length=200),
     limit: int = Query(default=25, ge=1, le=100),
-    cursor: str | None = Query(default=None, max_length=500),
+    cursor: str | None = Query(default=None, min_length=1, max_length=500),
 ) -> BlueskySearchResult:
     normalized_query = query.strip()
     if not normalized_query:
@@ -372,6 +381,10 @@ def get_bluesky_feed(
             detail=str(exc),
             headers={"Retry-After": exc.retry_after} if exc.retry_after else None,
         ) from exc
+    except BlueskyCursorError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except BlueskyAccessDeniedError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except BlueskyAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -398,7 +411,13 @@ def get_bluesky_feed(
             )
         )
 
-    return BlueskySearchResult(cursor=result["cursor"], posts=posts)
+    return BlueskySearchResult(
+        cursor=result["cursor"],
+        posts=posts,
+        has_more=result["has_more"],
+        fetched_count=result["fetched_count"],
+        error_message=result["error_message"],
+    )
 
 
 @app.post(

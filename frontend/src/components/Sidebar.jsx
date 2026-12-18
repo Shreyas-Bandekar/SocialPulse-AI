@@ -1,10 +1,4 @@
-const navigationItems = [
-  { id: 'overview', label: 'Overview', symbol: '◫' },
-  { id: 'analyzer', label: 'Sentiment analyzer', symbol: '✳' },
-  { id: 'analytics', label: 'Analytics', symbol: '▥' },
-  { id: 'history', label: 'History', symbol: '◷' },
-  { id: 'bluesky', label: 'Bluesky Explorer', symbol: '◎' },
-]
+import { navigationItems } from '../navigation'
 
 function Sidebar({ activeSection, onNavigate }) {
   return (

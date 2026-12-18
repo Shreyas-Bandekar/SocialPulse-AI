@@ -89,6 +89,13 @@ class BlueskySearchRequest(BaseModel):
             raise ValueError("Limit must be between 1 and 100.")
         return value
 
+    @field_validator("cursor")
+    @classmethod
+    def cursor_must_be_valid(cls, value: str | None) -> str | None:
+        if value is not None and (not value or len(value) > 500):
+            raise ValueError("Cursor must contain between 1 and 500 characters.")
+        return value
+
 
 class CollectedBlueskyPostResponse(BaseModel):
     post_id: int
@@ -128,6 +135,9 @@ class BlueskySearchPostResponse(BaseModel):
 class BlueskySearchResult(BaseModel):
     cursor: str | None
     posts: list[BlueskySearchPostResponse]
+    has_more: bool = False
+    fetched_count: int = 0
+    error_message: str | None = None
 
 
 class BlueskyCollectionResponse(BaseModel):

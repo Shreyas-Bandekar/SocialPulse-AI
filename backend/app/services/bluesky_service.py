@@ -1,7 +1,10 @@
 import hashlib
 import logging
 import os
-from datetime import datetime
+import random
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -11,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BLUESKY_API_BASE_URL = "https://public.api.bsky.app"
 FALLBACK_BLUESKY_API_BASE_URL = "https://api.bsky.app"
+MAX_RETRIES = 2
+MAX_RETRY_DELAY_SECONDS = 2.0
+MAX_RETRY_AFTER_SECONDS = 30.0
+RETRY_JITTER_SECONDS = 0.1
 
 
 class BlueskyAPIError(RuntimeError):
@@ -22,8 +29,16 @@ class BlueskyRateLimitError(BlueskyAPIError):
         self.retry_after = retry_after
         super().__init__(
             "Bluesky is rate limiting requests."
-            + (f" Retry after {retry_after} seconds." if retry_after else "")
+            + (f" Retry after {retry_after}." if retry_after else "")
         )
+
+
+class BlueskyAccessDeniedError(BlueskyAPIError):
+    pass
+
+
+class BlueskyCursorError(BlueskyAPIError):
+    pass
 
 
 class BlueskyService:
@@ -56,6 +71,80 @@ class BlueskyService:
             transport=self._transport,
             headers={"Accept": "application/json", "User-Agent": "SocialPulse-AI/1.0"},
         )
+
+    @staticmethod
+    def _retry_after_seconds(value: str | None) -> float | None:
+        if not value:
+            return None
+        try:
+            return max(0.0, float(value))
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return max(
+                0.0,
+                (retry_at - datetime.now(timezone.utc)).total_seconds(),
+            )
+
+    @staticmethod
+    def _response_detail(response: httpx.Response) -> str:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            detail = payload.get("message") or payload.get("error")
+            if isinstance(detail, str) and detail.strip():
+                return detail.strip()[:200]
+        text = response.text.strip()
+        if text.startswith("<"):
+            return ""
+        return text[:200] if text else ""
+
+    @staticmethod
+    def _is_rate_limit_response(response: httpx.Response) -> bool:
+        detail = BlueskyService._response_detail(response).casefold()
+        return any(
+            marker in detail
+            for marker in ("rate limit", "ratelimit", "too many requests")
+        )
+
+    @staticmethod
+    def _is_permanent_access_denial(response: httpx.Response) -> bool:
+        detail = BlueskyService._response_detail(response).casefold()
+        return any(
+            marker in detail
+            for marker in (
+                "access denied",
+                "accessdenied",
+                "unauthorized",
+                "authentication required",
+                "authenticationrequired",
+                "forbidden",
+            )
+        )
+
+    @staticmethod
+    def _wait_before_retry(
+        retry_number: int,
+        retry_after: str | None = None,
+    ) -> bool:
+        server_delay = BlueskyService._retry_after_seconds(retry_after)
+        if server_delay is not None:
+            if server_delay > MAX_RETRY_AFTER_SECONDS:
+                return False
+            delay = server_delay + random.uniform(0, RETRY_JITTER_SECONDS)
+        else:
+            delay = min(
+                MAX_RETRY_DELAY_SECONDS,
+                0.25 * (2**retry_number),
+            ) + random.uniform(0, RETRY_JITTER_SECONDS)
+        time.sleep(delay)
+        return True
 
     @staticmethod
     def _clean_text(value: Any) -> str:
@@ -97,7 +186,13 @@ class BlueskyService:
             return None
 
         langs = record.get("langs")
-        language = langs[0].strip() if isinstance(langs, list) and langs else None
+        language = (
+            langs[0].strip()
+            if isinstance(langs, list)
+            and langs
+            and isinstance(langs[0], str)
+            else None
+        )
 
         author = post.get("author")
         author = author if isinstance(author, dict) else {}
@@ -123,56 +218,119 @@ class BlueskyService:
         limit: int = 25,
         cursor: str | None = None,
     ) -> dict[str, Any]:
+        if cursor is not None and (not cursor or len(cursor) > 500):
+            raise BlueskyCursorError(
+                "The Bluesky cursor is missing or invalid. Refresh the feed to restart pagination."
+            )
+
         params: dict[str, str | int] = {"q": query, "limit": limit}
-        if cursor:
+        if cursor is not None:
             params["cursor"] = cursor
 
         response: httpx.Response | None = None
-        timeout = False
-        connection_error = False
-        for base_url in self.base_urls:
-            try:
-                with self._client() as client:
-                    response = client.get(
-                        f"{base_url}/xrpc/app.bsky.feed.searchPosts",
-                        params=params,
+        for base_index, base_url in enumerate(self.base_urls):
+            retry_number = 0 if base_index == 0 else MAX_RETRIES
+            while True:
+                try:
+                    with self._client() as client:
+                        response = client.get(
+                            f"{base_url}/xrpc/app.bsky.feed.searchPosts",
+                            params=params,
+                        )
+                except httpx.TimeoutException as exc:
+                    if retry_number < MAX_RETRIES:
+                        self._wait_before_retry(retry_number)
+                        retry_number += 1
+                        continue
+                    if base_index < len(self.base_urls) - 1:
+                        response = None
+                        break
+                    raise BlueskyAPIError(
+                        "Bluesky timed out while searching posts."
+                    ) from exc
+                except httpx.RequestError as exc:
+                    if retry_number < MAX_RETRIES:
+                        self._wait_before_retry(retry_number)
+                        retry_number += 1
+                        continue
+                    if base_index < len(self.base_urls) - 1:
+                        response = None
+                        break
+                    raise BlueskyAPIError(
+                        "Could not connect to the Bluesky API."
+                    ) from exc
+
+                status_code = response.status_code
+                is_rate_limited = status_code == 429 or (
+                    status_code == 403
+                    and self._is_rate_limit_response(response)
+                )
+                if is_rate_limited:
+                    retry_after = response.headers.get("Retry-After")
+                    if retry_number < MAX_RETRIES and self._wait_before_retry(
+                        retry_number,
+                        retry_after,
+                    ):
+                        retry_number += 1
+                        continue
+                    raise BlueskyRateLimitError(retry_after)
+
+                if status_code == 403:
+                    detail = self._response_detail(response)
+                    if self._is_permanent_access_denial(response):
+                        raise BlueskyAccessDeniedError(
+                            "Bluesky denied access to public search."
+                            + (f" {detail}" if detail else "")
+                        )
+                    if base_url != self.base_urls[-1]:
+                        break
+                    raise BlueskyAccessDeniedError(
+                        "Bluesky denied access to public search (HTTP 403)."
+                        + (f" {detail}" if detail else "")
                     )
-            except httpx.TimeoutException:
-                timeout = True
-                continue
-            except httpx.RequestError:
-                connection_error = True
-                continue
 
-            if response.status_code == 429:
-                raise BlueskyRateLimitError(
-                    response.headers.get("Retry-After")
-                )
-            if response.status_code in (403, 404, 502, 503, 504):
-                continue
-            if response.status_code >= 400:
-                raise BlueskyAPIError(
-                    f"Bluesky API returned HTTP {response.status_code}."
-                )
-            break
-        else:
-            response = None
+                if status_code in (400, 404, 410) and cursor is not None:
+                    detail = self._response_detail(response)
+                    raise BlueskyCursorError(
+                        "Bluesky rejected or expired the pagination cursor. "
+                        "Refresh the feed to restart pagination."
+                        + (f" {detail}" if detail else "")
+                    )
 
-        if response is None or response.status_code >= 400:
-            if timeout:
-                raise BlueskyAPIError(
-                    "Bluesky timed out while searching posts."
-                )
-            if connection_error:
-                raise BlueskyAPIError(
-                    "Could not connect to the Bluesky API."
-                )
-            raise BlueskyAPIError(
-                "Bluesky API is unavailable or rejected the public search "
-                f"(HTTP {response.status_code if response is not None else 'network error'})."
-            )
+                if status_code in (500, 502, 503, 504):
+                    if retry_number < MAX_RETRIES:
+                        self._wait_before_retry(retry_number)
+                        retry_number += 1
+                        continue
+                    if base_index < len(self.base_urls) - 1:
+                        response = None
+                        break
+                    raise BlueskyAPIError(
+                        f"Bluesky is temporarily unavailable (HTTP {status_code})."
+                    )
+
+                if (
+                    status_code == 404
+                    and cursor is None
+                    and base_index < len(self.base_urls) - 1
+                ):
+                    break
+                if status_code >= 400:
+                    detail = self._response_detail(response)
+                    raise BlueskyAPIError(
+                        f"Bluesky API returned HTTP {status_code}."
+                        + (f" {detail}" if detail else "")
+                    )
+                break
+
+            if response is not None and 200 <= response.status_code < 300:
+                break
 
         try:
+            if response is None or not 200 <= response.status_code < 300:
+                raise BlueskyAPIError(
+                    "Bluesky API is unavailable or rejected the public search."
+                )
             payload = response.json()
         except ValueError as exc:
             raise BlueskyAPIError(
@@ -186,13 +344,25 @@ class BlueskyService:
 
         normalized_posts = []
         for post in payload["posts"]:
-            if isinstance(post, dict):
-                normalized = self.normalize_post(post)
-                if normalized is not None:
-                    normalized_posts.append(normalized)
+            if not isinstance(post, dict):
+                raise BlueskyAPIError(
+                    "Bluesky returned an unexpected post in its search response."
+                )
+            normalized = self.normalize_post(post)
+            if normalized is not None:
+                normalized_posts.append(normalized)
 
         next_cursor = payload.get("cursor")
+        if next_cursor is not None and (
+            not isinstance(next_cursor, str) or not next_cursor
+        ):
+            raise BlueskyAPIError(
+                "Bluesky returned an invalid pagination cursor."
+            )
         return {
-            "cursor": next_cursor if isinstance(next_cursor, str) else None,
+            "cursor": next_cursor,
             "posts": normalized_posts,
+            "has_more": next_cursor is not None,
+            "fetched_count": len(normalized_posts),
+            "error_message": None,
         }

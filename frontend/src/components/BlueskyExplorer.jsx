@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient, getApiErrorMessage } from '../api/client'
 
+function getFeedErrorMessage(error) {
+  const status = error.response?.status
+  const detail = error.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (status === 429) return 'Bluesky is rate limiting requests. Refresh the feed after waiting before continuing.'
+  if (status === 403) return 'Bluesky denied access to public search. Try again later or use another search.'
+  if (status === 400) return 'Bluesky rejected this pagination cursor. Refresh the feed to restart pagination.'
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Bluesky is temporarily unavailable. Refresh the feed to try again.'
+  }
+  if (!error.response) return 'Could not connect to Bluesky. Check the SocialPulse API and try again.'
+  return getApiErrorMessage(error)
+}
+
 function formatDate(value) {
   if (!value) return 'Time unavailable'
   const date = new Date(value)
@@ -20,6 +34,9 @@ function BlueskyExplorer() {
   const [activeQuery, setActiveQuery] = useState('python')
   const [posts, setPosts] = useState([])
   const [cursor, setCursor] = useState(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [paginationFailed, setPaginationFailed] = useState(false)
+  const [feedLoadFailed, setFeedLoadFailed] = useState(false)
   const [sentimentFilter, setSentimentFilter] = useState('all')
   const [sortOrder, setSortOrder] = useState('newest')
   const [loading, setLoading] = useState(false)
@@ -31,7 +48,11 @@ function BlueskyExplorer() {
   const [lastRefreshed, setLastRefreshed] = useState(null)
   const [fetchedCount, setFetchedCount] = useState(0)
   const [collectedCount, setCollectedCount] = useState(0)
-  const refreshInProgress = useRef(false)
+  const activeQueryRef = useRef('python')
+  const postsRef = useRef([])
+  const feedRequestId = useRef(0)
+  const activeFeedRequest = useRef(null)
+  const loadMoreInProgress = useRef(false)
 
   const loadCollectedCount = useCallback(async () => {
     try {
@@ -46,50 +67,94 @@ function BlueskyExplorer() {
     query,
     nextCursor = null,
     append = false,
+    requestId,
+    signal,
   }) => {
     const response = await apiClient.get('/api/bluesky/feed', {
+      signal,
       params: {
         query,
         limit: 25,
-        ...(nextCursor ? { cursor: nextCursor } : {}),
+        ...(nextCursor !== null ? { cursor: nextCursor } : {}),
       },
     })
 
-    setPosts((currentPosts) => {
-      const combined = append ? [...currentPosts, ...response.data.posts] : response.data.posts
-      const uniqueByUri = new Map(combined.map((post) => [post.uri, post]))
-      return Array.from(uniqueByUri.values())
+    if (requestId !== feedRequestId.current) return null
+
+    const incomingPosts = response.data.posts
+    const currentPosts = append ? postsRef.current : []
+    const knownUris = new Set(currentPosts.map((post) => post.uri))
+    const uniqueIncoming = incomingPosts.filter((post) => {
+      if (knownUris.has(post.uri)) return false
+      knownUris.add(post.uri)
+      return true
     })
-    setCursor(response.data.cursor)
-    setFetchedCount((count) => append ? count + response.data.posts.length : response.data.posts.length)
+    const nextPosts = append
+      ? [...currentPosts, ...uniqueIncoming]
+      : uniqueIncoming
+    postsRef.current = nextPosts
+    setPosts(nextPosts)
+    setCursor(response.data.cursor ?? null)
+    setHasMore(response.data.has_more ?? Boolean(response.data.cursor))
+    setPaginationFailed(false)
+    setFeedLoadFailed(false)
+    setFetchedCount((count) => append ? count + uniqueIncoming.length : uniqueIncoming.length)
     setLastRefreshed(new Date())
+    return response.data
   }, [])
 
-  const refreshFeed = useCallback(async (query = activeQuery) => {
-    if (refreshInProgress.current) return
-    refreshInProgress.current = true
+  const refreshFeed = useCallback(async (query) => {
+    const searchQuery = query ?? activeQueryRef.current
+    activeFeedRequest.current?.abort()
+    const requestId = ++feedRequestId.current
+    const controller = new AbortController()
+    activeFeedRequest.current = controller
+    loadMoreInProgress.current = false
+    setLoadingMore(false)
+    postsRef.current = []
+    setPosts([])
+    setCursor(null)
+    setHasMore(false)
+    setPaginationFailed(false)
+    setFetchedCount(0)
     setLoading(true)
+    setFeedLoadFailed(false)
     setError('')
     setStatusMessage('')
     setSelectedUris([])
     try {
-      await fetchFeed({ query, nextCursor: null, append: false })
+      const result = await fetchFeed({
+        query: searchQuery,
+        nextCursor: null,
+        append: false,
+        requestId,
+        signal: controller.signal,
+      })
+      if (!result || requestId !== feedRequestId.current) return
       setStatusMessage('Fresh public posts fetched from Bluesky.')
       await loadCollectedCount()
     } catch (requestError) {
-      setError(getApiErrorMessage(requestError))
+      if (requestId !== feedRequestId.current) return
+      setFeedLoadFailed(true)
+      setError(getFeedErrorMessage(requestError))
     } finally {
-      setLoading(false)
-      refreshInProgress.current = false
+      if (requestId === feedRequestId.current) {
+        setLoading(false)
+        activeFeedRequest.current = null
+      }
     }
-  }, [activeQuery, fetchFeed, loadCollectedCount])
+  }, [fetchFeed, loadCollectedCount])
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
-      void refreshFeed()
+      void refreshFeed('python')
     }, 0)
-    return () => window.clearTimeout(timeoutId)
-  }, [refreshFeed]) // Refresh when the active search query changes.
+    return () => {
+      window.clearTimeout(timeoutId)
+      feedRequestId.current += 1
+      activeFeedRequest.current?.abort()
+    }
+  }, [refreshFeed])
 
   function submitSearch(event) {
     event.preventDefault()
@@ -98,23 +163,53 @@ function BlueskyExplorer() {
       setError('Enter a keyword or hashtag to search.')
       return
     }
+    activeQueryRef.current = normalizedQuery
     setActiveQuery(normalizedQuery)
+    void refreshFeed(normalizedQuery)
   }
 
   async function handleLoadMore() {
-    if (!cursor || loadingMore || loading) return
+    if (
+      !hasMore
+      || !cursor
+      || paginationFailed
+      || loadMoreInProgress.current
+      || loadingMore
+      || loading
+    ) return
+    loadMoreInProgress.current = true
+    const requestId = feedRequestId.current
+    const usedCursor = cursor
+    const controller = new AbortController()
+    activeFeedRequest.current = controller
+    setCursor(null)
     setLoadingMore(true)
     setError('')
     try {
-      await fetchFeed({
+      const result = await fetchFeed({
         query: activeQuery,
-        nextCursor: cursor,
+        nextCursor: usedCursor,
         append: true,
+        requestId,
+        signal: controller.signal,
       })
+      if (!result || requestId !== feedRequestId.current) return
+      if (result.cursor === usedCursor) {
+        setCursor(null)
+        setHasMore(result.has_more ?? true)
+        setPaginationFailed(true)
+        setError('Bluesky returned the same page cursor. Refresh the feed to restart pagination.')
+      }
     } catch (requestError) {
-      setError(getApiErrorMessage(requestError))
+      if (requestId !== feedRequestId.current) return
+      setPaginationFailed(true)
+      setError(getFeedErrorMessage(requestError))
     } finally {
-      setLoadingMore(false)
+      if (requestId === feedRequestId.current) {
+        loadMoreInProgress.current = false
+        activeFeedRequest.current = null
+        setLoadingMore(false)
+      }
     }
   }
 
@@ -219,7 +314,19 @@ function BlueskyExplorer() {
         </div>
       </form>
 
-      {error && <div className="notice notice-error bluesky-notice" role="alert">{error}</div>}
+      {error && (
+        <div className="notice notice-error bluesky-notice" role="alert">
+          <span>{error}</span>
+          <button
+            className="quiet-button"
+            type="button"
+            onClick={() => void refreshFeed(activeQuery)}
+            disabled={loading || loadingMore || collecting}
+          >
+            Refresh feed
+          </button>
+        </div>
+      )}
       {statusMessage && <div className="notice bluesky-status" role="status">{statusMessage}</div>}
 
       <div className="bluesky-toolbar">
@@ -258,7 +365,13 @@ function BlueskyExplorer() {
         <div className="bluesky-empty">
           <span aria-hidden="true">◎</span>
           <h3>No posts to display</h3>
-          <p>{posts.length === 0 ? 'Try another keyword or hashtag.' : 'No posts match this sentiment filter.'}</p>
+          <p>
+            {feedLoadFailed
+              ? 'The feed could not be loaded. Refresh to try again.'
+              : posts.length === 0
+                ? 'Try another keyword or hashtag.'
+                : 'No posts match this sentiment filter.'}
+          </p>
         </div>
       ) : (
         <div className="bluesky-feed">
@@ -303,15 +416,22 @@ function BlueskyExplorer() {
         </div>
       )}
 
-      {cursor && (
+      {hasMore && (
         <button
           className="bluesky-load-more quiet-button"
           type="button"
           onClick={() => void handleLoadMore()}
-          disabled={loadingMore || loading}
+          disabled={loadingMore || loading || paginationFailed || !cursor}
         >
-          {loadingMore ? 'Loading more…' : 'Load more'}
+          {loadingMore
+            ? 'Loading more…'
+            : paginationFailed
+              ? 'Refresh feed to continue'
+              : 'Load more'}
         </button>
+      )}
+      {posts.length > 0 && !hasMore && (
+        <p className="bluesky-no-more" role="status">No additional posts.</p>
       )}
     </div>
   )

@@ -7,6 +7,7 @@ import SentimentCharts from './components/SentimentCharts'
 import Sidebar from './components/Sidebar'
 import StatCard from './components/StatCard'
 import BlueskyExplorer from './components/BlueskyExplorer'
+import { getNavigationSection } from './navigation'
 
 async function fetchStats() {
   try {
@@ -38,8 +39,8 @@ async function fetchHealth() {
 }
 
 function App() {
-  const [activeSection, setActiveSection] = useState(
-    window.location.hash.replace('#/', '#') === '#bluesky' ? 'bluesky' : 'overview'
+  const [activeSection, setActiveSection] = useState(() =>
+    getNavigationSection(window.location.hash)
   )
   const [health, setHealth] = useState(null)
   const [healthLoading, setHealthLoading] = useState(true)
@@ -53,17 +54,16 @@ function App() {
 
   useEffect(() => {
     function handleHashChange() {
-      setActiveSection(
-        window.location.hash.replace('#/', '#') === '#bluesky' ? 'bluesky' : 'overview'
-      )
+      setActiveSection(getNavigationSection(window.location.hash))
     }
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
   function navigateToSection(section) {
-    setActiveSection(section)
-    window.location.hash = section === 'bluesky' ? 'bluesky' : section
+    const navigationSection = getNavigationSection(`#${section}`)
+    setActiveSection(navigationSection)
+    window.location.hash = navigationSection
   }
 
   const loadHealth = useCallback(async () => {
