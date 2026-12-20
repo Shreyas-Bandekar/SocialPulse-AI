@@ -26,6 +26,8 @@ The diagram shows React and Vite communicating with FastAPI, the runtime sentime
 
 - [Editable Mermaid architecture source](docs/architecture.md)
 - [Detailed project reference](docs/project-details.md)
+- [Mentor discussion guide](docs/mentor-guide.md) for a presentation-ready
+  overview, workflow walkthrough, and likely questions.
 
 ## Technology stack
 
