@@ -1,56 +1,36 @@
 import { useCallback, useEffect, useState } from 'react'
 import { apiClient, getApiErrorMessage } from './api/client'
 import './App.css'
-import PredictionHistory from './components/PredictionHistory'
-import SentimentAnalyzer from './components/SentimentAnalyzer'
-import SentimentCharts from './components/SentimentCharts'
-import Sidebar from './components/Sidebar'
-import StatCard from './components/StatCard'
 import BlueskyExplorer from './components/BlueskyExplorer'
+import Sidebar from './components/Sidebar'
 import { getNavigationSection } from './navigation'
 
-async function fetchStats() {
-  try {
-    const response = await apiClient.get('/api/sentiment/stats')
-    return { data: response.data, error: '' }
-  } catch (error) {
-    return { data: null, error: getApiErrorMessage(error) }
-  }
-}
-
-async function fetchHistory() {
-  try {
-    const response = await apiClient.get('/api/sentiment/history', {
-      params: { limit: 50, offset: 0 },
-    })
-    return { data: response.data, error: '' }
-  } catch (error) {
-    return { data: null, error: getApiErrorMessage(error) }
-  }
-}
-
-async function fetchHealth() {
-  try {
-    const response = await apiClient.get('/health')
-    return { data: response.data, error: '' }
-  } catch (error) {
-    return { data: null, error: getApiErrorMessage(error) }
-  }
-}
+const analysisModules = [
+  {
+    title: 'Environmental hazard detection',
+    description: 'Text-based identification of environmental incidents.',
+  },
+  {
+    title: 'Image analysis',
+    description: 'Visual evidence analysis for environmental hazards.',
+  },
+  {
+    title: 'Multimodal analysis',
+    description: 'Combined interpretation of post text and images.',
+  },
+  {
+    title: 'Public sentiment',
+    description: 'Reactions and concerns related to environmental incidents.',
+  },
+]
 
 function App() {
   const [activeSection, setActiveSection] = useState(() =>
     getNavigationSection(window.location.hash)
   )
   const [health, setHealth] = useState(null)
-  const [healthLoading, setHealthLoading] = useState(true)
   const [healthError, setHealthError] = useState('')
-  const [stats, setStats] = useState(null)
-  const [history, setHistory] = useState([])
-  const [statsLoading, setStatsLoading] = useState(true)
-  const [historyLoading, setHistoryLoading] = useState(true)
-  const [statsError, setStatsError] = useState('')
-  const [historyError, setHistoryError] = useState('')
+  const [healthLoading, setHealthLoading] = useState(true)
 
   useEffect(() => {
     function handleHashChange() {
@@ -60,114 +40,37 @@ function App() {
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
 
+  const loadHealth = useCallback(async () => {
+    setHealthLoading(true)
+    setHealthError('')
+    try {
+      const response = await apiClient.get('/health')
+      setHealth(response.data)
+    } catch (error) {
+      setHealth(null)
+      setHealthError(getApiErrorMessage(error))
+    } finally {
+      setHealthLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadHealth()
+  }, [loadHealth])
+
   function navigateToSection(section) {
     const navigationSection = getNavigationSection(`#${section}`)
     setActiveSection(navigationSection)
     window.location.hash = navigationSection
   }
 
-  const loadHealth = useCallback(async () => {
-    setHealthLoading(true)
-    const result = await fetchHealth()
-    setHealth(result.data)
-    setHealthError(result.error)
-    setHealthLoading(false)
-  }, [])
-
-  const loadStats = useCallback(async () => {
-    setStatsLoading(true)
-    setStatsError('')
-    const result = await fetchStats()
-    if (result.data !== null) {
-      setStats(result.data)
-    }
-    setStatsError(result.error)
-    setStatsLoading(false)
-  }, [])
-
-  const loadHistory = useCallback(async () => {
-    setHistoryLoading(true)
-    setHistoryError('')
-    const result = await fetchHistory()
-    if (result.data !== null) {
-      setHistory(result.data)
-    }
-    setHistoryError(result.error)
-    setHistoryLoading(false)
-  }, [])
-
-  const refreshDashboard = useCallback(async () => {
-    await Promise.all([loadHealth(), loadStats(), loadHistory()])
-  }, [loadHealth, loadHistory, loadStats])
-
-  useEffect(() => {
-    let active = true
-
-    async function loadInitialDashboard() {
-      const [healthResult, statsResult, historyResult] = await Promise.all([
-        fetchHealth(),
-        fetchStats(),
-        fetchHistory(),
-      ])
-      if (!active) {
-        return
-      }
-
-      setHealth(healthResult.data)
-      setHealthError(healthResult.error)
-      setHealthLoading(false)
-      setStats(statsResult.data)
-      setStatsError(statsResult.error)
-      setStatsLoading(false)
-      setHistory(historyResult.data || [])
-      setHistoryError(historyResult.error)
-      setHistoryLoading(false)
-    }
-
-    void loadInitialDashboard()
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const healthLabel = healthLoading
+  const connectionLabel = healthLoading
     ? 'Checking API'
-    : health?.status === 'ok'
-      ? 'API connected'
-      : health
-        ? 'Backend needs attention'
-        : 'API unavailable'
-
-  const cards = [
-    {
-      title: 'Total predictions',
-      value: stats?.total_predictions,
-      note: 'All-time analyses',
-      tone: 'violet',
-      symbol: 'Σ',
-    },
-    {
-      title: 'Positive',
-      value: stats?.positive,
-      note: 'Positive sentiment',
-      tone: 'green',
-      symbol: '↑',
-    },
-    {
-      title: 'Neutral',
-      value: stats?.neutral,
-      note: 'Neutral sentiment',
-      tone: 'amber',
-      symbol: '•',
-    },
-    {
-      title: 'Negative',
-      value: stats?.negative,
-      note: 'Negative sentiment',
-      tone: 'rose',
-      symbol: '↓',
-    },
-  ]
+    : health
+      ? health.database_connected
+        ? 'API and PostgreSQL connected'
+        : 'API connected · PostgreSQL unavailable'
+      : 'API unavailable'
 
   return (
     <div className="app-shell">
@@ -178,120 +81,92 @@ function App() {
       <div className="dashboard-shell">
         <header className="topbar">
           <div>
-            <p className="eyebrow">SOCIALPULSE AI / SENTIMENT INTELLIGENCE</p>
-            <h1 className="topbar-title">Your social pulse, at a glance.</h1>
+            <p className="eyebrow">SOCIALPULSE AI / ENVIRONMENTAL ANALYTICS</p>
+            <h1 className="topbar-title">Environmental social pulse</h1>
           </div>
-          <div className="topbar-date" title={healthError}>
+          <div className="topbar-status" title={healthError}>
             <span
-              className={`status-dot ${health?.status === 'ok' ? 'is-online' : 'is-offline'}`}
+              className={`status-dot ${health ? 'is-online' : 'is-offline'}`}
               aria-hidden="true"
             />
-            <span>{healthLabel}</span>
-            <span className="date-divider">·</span>
-            <span>All-time view</span>
+            <span>{connectionLabel}</span>
           </div>
         </header>
 
         <main className="dashboard-main">
-          {activeSection === 'bluesky' ? (
+          {healthError && (
+            <div className="notice notice-error" role="alert">
+              <span>{healthError}</span>
+              <button type="button" onClick={() => void loadHealth()}>
+                Retry
+              </button>
+            </div>
+          )}
+
+          {activeSection === 'posts' ? (
             <BlueskyExplorer />
           ) : (
             <>
-          <section id="overview" className="dashboard-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">OVERVIEW</p>
-                <h2>Sentiment snapshot</h2>
-                <p className="section-description">
-                  A clear picture of the sentiment in analyzed posts.
+              <section className="overview-hero">
+                <p className="eyebrow">RESEARCH PLATFORM</p>
+                <h2>Social media analytics for environmental awareness</h2>
+                <p>
+                  Search public posts for environmental topics. Hazard,
+                  image, multimodal, and sentiment analysis will be added
+                  after the research datasets and models are available.
                 </p>
-              </div>
-              <button
-                className="quiet-button"
-                type="button"
-                onClick={() => void refreshDashboard()}
-                disabled={statsLoading || historyLoading}
-              >
-                <span aria-hidden="true">↻</span>
-                Refresh data
-              </button>
-            </div>
-
-            {statsError && (
-              <div className="notice notice-error" role="alert">
-                <span>{statsError}</span>
-                <button type="button" onClick={() => void loadStats()}>
-                  Retry
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => navigateToSection('posts')}
+                >
+                  Explore public posts <span aria-hidden="true">→</span>
                 </button>
-              </div>
-            )}
+              </section>
 
-            <div className="stats-grid">
-              {cards.map((card) => (
-                <StatCard
-                  key={card.title}
-                  {...card}
-                  loading={statsLoading}
-                />
-              ))}
-            </div>
-          </section>
+              <section className="dashboard-section" aria-labelledby="status-title">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">IMPLEMENTATION STATUS</p>
+                    <h2 id="status-title">Analysis capabilities</h2>
+                    <p className="section-description">
+                      No model predictions or environmental statistics are
+                      displayed until the corresponding analysis is implemented.
+                    </p>
+                  </div>
+                </div>
+                <div className="module-grid">
+                  {analysisModules.map((module) => (
+                    <article className="module-card" key={module.title}>
+                      <div className="module-card-heading">
+                        <h3>{module.title}</h3>
+                        <span className="module-status">Planned</span>
+                      </div>
+                      <p>{module.description}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
 
-          <section id="analyzer" className="dashboard-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">QUICK ANALYSIS</p>
-                <h2>Understand the tone</h2>
-                <p className="section-description">
-                  Enter a post to see what the optimized model detects.
-                </p>
-              </div>
-            </div>
-            <SentimentAnalyzer onPredictionSaved={refreshDashboard} />
-          </section>
-
-          <section id="analytics" className="dashboard-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">ANALYTICS</p>
-                <h2>Sentiment distribution</h2>
-                <p className="section-description">
-                  Prediction counts grouped by sentiment.
-                </p>
-              </div>
-            </div>
-            <SentimentCharts
-              stats={stats}
-              loading={statsLoading}
-              error={statsError}
-              onRetry={() => void loadStats()}
-            />
-          </section>
-
-          <section id="history" className="dashboard-section">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">RECENT ACTIVITY</p>
-                <h2>Prediction history</h2>
-                <p className="section-description">
-                  Your latest saved sentiment analyses.
-                </p>
-              </div>
-            </div>
-            <PredictionHistory
-              predictions={history}
-              loading={historyLoading}
-              error={historyError}
-              onRetry={() => void loadHistory()}
-            />
-          </section>
+              <section className="dashboard-section">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">AVAILABLE NOW</p>
+                    <h2>Public post search</h2>
+                    <p className="section-description">
+                      Search Bluesky posts by a topic or incident keyword.
+                    </p>
+                  </div>
+                </div>
+                <BlueskyExplorer />
+              </section>
+            </>
+          )}
 
           <footer className="page-footer">
             <span>SocialPulse AI</span>
-            <span>Powered by your optimized sentiment model</span>
+            <span>Environmental hazard detection and public sentiment research</span>
           </footer>
-            </>
-          )}
         </main>
       </div>
     </div>

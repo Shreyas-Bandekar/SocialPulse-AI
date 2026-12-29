@@ -1,9 +1,6 @@
 export const navigationItems = [
   { id: 'overview', label: 'Overview', symbol: '◫' },
-  { id: 'analyzer', label: 'Sentiment analyzer', symbol: '✳' },
-  { id: 'analytics', label: 'Analytics', symbol: '▥' },
-  { id: 'history', label: 'History', symbol: '◷' },
-  { id: 'bluesky', label: 'Bluesky Explorer', symbol: '◎' },
+  { id: 'posts', label: 'Post explorer', symbol: '◎' },
 ]
 
 export function getNavigationSection(hash) {

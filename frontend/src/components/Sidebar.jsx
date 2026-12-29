@@ -16,11 +16,11 @@ function Sidebar({ activeSection, onNavigate }) {
         </span>
         <span className="brand-name">
           SocialPulse
-          <small>AI INSIGHTS</small>
+          <small>ENVIRONMENTAL AI</small>
         </span>
       </a>
 
-      <div className="sidebar-label">WORKSPACE</div>
+      <div className="sidebar-label">ENVIRONMENTAL ANALYTICS</div>
       <nav className="sidebar-nav" aria-label="Dashboard sections">
         {navigationItems.map((item) => (
           <a
@@ -39,11 +39,8 @@ function Sidebar({ activeSection, onNavigate }) {
       </nav>
 
       <div className="sidebar-footer">
-        <div className="sidebar-footer-icon" aria-hidden="true">
-          ✦
-        </div>
-        <p>Meaning behind the mentions.</p>
-        <span>Optimized LinearSVC model</span>
+        <p>Research platform status</p>
+        <span>Analysis models are not configured</span>
       </div>
     </aside>
   )

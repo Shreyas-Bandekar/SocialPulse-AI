@@ -10,14 +10,6 @@ from app.services.bluesky_service import (
 )
 
 
-class _LoadedSentimentService:
-    is_loaded = True
-
-    @staticmethod
-    def predict(_text: str) -> tuple[int, str]:
-        return 2, "positive"
-
-
 def _service_result() -> dict:
     return {
         "cursor": "next-cursor",
@@ -28,7 +20,7 @@ def _service_result() -> dict:
             {
                 "uri": "at://did:plc:test/app.bsky.feed.post/1",
                 "cid": "bafy-cid",
-                "text": "A complete Bluesky post",
+                "text": "Flooding reported near the river.",
                 "author_hash": "author-hash",
                 "author_handle": "test.bsky.social",
                 "author_display_name": "Test",
@@ -43,30 +35,22 @@ def _service_result() -> dict:
     }
 
 
-def test_feed_returns_posts_and_pagination_metadata(monkeypatch):
+def test_search_returns_public_post_content_without_analysis(monkeypatch):
     class _Service:
         def search(self, query, limit, cursor):
-            assert (query, limit, cursor) == ("python", 25, None)
+            assert (query, limit, cursor) == ("flooding", 25, None)
             return _service_result()
 
     monkeypatch.setattr(main, "BlueskyService", _Service)
-    monkeypatch.setattr(
-        main.app.state,
-        "sentiment_service",
-        _LoadedSentimentService(),
-        raising=False,
-    )
 
-    response = TestClient(main.app).get("/api/bluesky/feed?query=python")
+    response = TestClient(main.app).get("/api/bluesky/search?query=flooding")
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["cursor"] == "next-cursor"
     assert payload["has_more"] is True
-    assert payload["fetched_count"] == 1
-    assert payload["error_message"] is None
-    assert payload["posts"][0]["text"] == "A complete Bluesky post"
-    assert payload["posts"][0]["sentiment"] == "positive"
+    assert payload["posts"][0]["text"] == "Flooding reported near the river."
+    assert "sentiment" not in payload["posts"][0]
+    assert "hazard" not in payload["posts"][0]
 
 
 @pytest.mark.parametrize(
@@ -78,7 +62,7 @@ def test_feed_returns_posts_and_pagination_metadata(monkeypatch):
         (BlueskyAPIError("Bluesky is temporarily unavailable."), 502, None),
     ],
 )
-def test_feed_maps_upstream_errors_to_useful_http_responses(
+def test_search_maps_upstream_errors_to_http_responses(
     monkeypatch,
     error,
     status_code,
@@ -89,14 +73,8 @@ def test_feed_maps_upstream_errors_to_useful_http_responses(
             raise error
 
     monkeypatch.setattr(main, "BlueskyService", _Service)
-    monkeypatch.setattr(
-        main.app.state,
-        "sentiment_service",
-        _LoadedSentimentService(),
-        raising=False,
-    )
 
-    response = TestClient(main.app).get("/api/bluesky/feed?query=python")
+    response = TestClient(main.app).get("/api/bluesky/search?query=flooding")
 
     assert response.status_code == status_code
     assert response.json()["detail"]
@@ -104,9 +82,9 @@ def test_feed_maps_upstream_errors_to_useful_http_responses(
         assert response.headers["retry-after"] == retry_after
 
 
-def test_feed_rejects_empty_incoming_cursor():
+def test_search_rejects_empty_incoming_cursor():
     response = TestClient(main.app).get(
-        "/api/bluesky/feed?query=python&cursor="
+        "/api/bluesky/search?query=flooding&cursor="
     )
 
     assert response.status_code == 422
