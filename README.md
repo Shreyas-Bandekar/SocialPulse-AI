@@ -22,11 +22,19 @@ to be added later.
 
 ## Run locally
 
-Configure PostgreSQL in `.env` using [.env.example](.env.example), then start
-the backend from the repository root:
+Create a Python environment, install backend dependencies, and configure
+PostgreSQL using [.env.example](.env.example):
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
+cp .env.example .env
+```
+
+Then start the backend from the repository root:
+
+```bash
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 

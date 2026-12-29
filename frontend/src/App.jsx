@@ -41,8 +41,6 @@ function App() {
   }, [])
 
   const loadHealth = useCallback(async () => {
-    setHealthLoading(true)
-    setHealthError('')
     try {
       const response = await apiClient.get('/health')
       setHealth(response.data)
@@ -55,13 +53,42 @@ function App() {
   }, [])
 
   useEffect(() => {
-    void loadHealth()
-  }, [loadHealth])
+    let active = true
+
+    async function fetchInitialHealth() {
+      try {
+        const response = await apiClient.get('/health')
+        if (active) {
+          setHealth(response.data)
+        }
+      } catch (error) {
+        if (active) {
+          setHealth(null)
+          setHealthError(getApiErrorMessage(error))
+        }
+      } finally {
+        if (active) {
+          setHealthLoading(false)
+        }
+      }
+    }
+
+    void fetchInitialHealth()
+    return () => {
+      active = false
+    }
+  }, [])
 
   function navigateToSection(section) {
     const navigationSection = getNavigationSection(`#${section}`)
     setActiveSection(navigationSection)
     window.location.hash = navigationSection
+  }
+
+  function retryHealth() {
+    setHealthLoading(true)
+    setHealthError('')
+    void loadHealth()
   }
 
   const connectionLabel = healthLoading
@@ -97,7 +124,7 @@ function App() {
           {healthError && (
             <div className="notice notice-error" role="alert">
               <span>{healthError}</span>
-              <button type="button" onClick={() => void loadHealth()}>
+              <button type="button" onClick={retryHealth}>
                 Retry
               </button>
             </div>

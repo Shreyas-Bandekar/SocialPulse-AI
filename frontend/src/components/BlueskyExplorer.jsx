@@ -34,17 +34,6 @@ function BlueskyExplorer() {
     activeRequest.current = controller
     const currentRequestId = ++requestId.current
 
-    if (append) {
-      setLoadingMore(true)
-    } else {
-      postsRef.current = []
-      setPosts([])
-      setCursor(null)
-      setHasMore(false)
-      setLoading(true)
-    }
-    setError('')
-
     try {
       const response = await apiClient.get('/api/bluesky/search', {
         signal: controller.signal,
@@ -99,7 +88,25 @@ function BlueskyExplorer() {
       return
     }
     setActiveQuery(normalizedQuery)
+    postsRef.current = []
+    setPosts([])
+    setCursor(null)
+    setHasMore(false)
+    setError('')
+    setLoading(true)
     void loadPosts(normalizedQuery)
+  }
+
+  function retrySearch() {
+    setError('')
+    setLoading(true)
+    void loadPosts(activeQuery)
+  }
+
+  function loadMorePosts() {
+    setError('')
+    setLoadingMore(true)
+    void loadPosts(activeQuery, cursor, true)
   }
 
   const sortedPosts = [...posts].sort((first, second) => {
@@ -149,7 +156,7 @@ function BlueskyExplorer() {
           <span>{error}</span>
           <button
             type="button"
-            onClick={() => void loadPosts(activeQuery)}
+            onClick={retrySearch}
             disabled={loading || loadingMore}
           >
             Retry search
@@ -214,7 +221,7 @@ function BlueskyExplorer() {
         <button
           className="quiet-button load-more-button"
           type="button"
-          onClick={() => void loadPosts(activeQuery, cursor, true)}
+          onClick={loadMorePosts}
           disabled={loading || loadingMore || !cursor}
         >
           {loadingMore ? 'Loading more…' : 'Load more posts'}
