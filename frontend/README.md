@@ -1,30 +1,32 @@
 # SocialPulse AI Frontend
 
-The dashboard is a React app built with Vite, Tailwind CSS, Axios, and Recharts.
-It reads prediction history and sentiment counts from the FastAPI backend.
+The React + Vite frontend currently provides an environmental research landing
+page and a Bluesky public-post search interface. It displays no analysis
+predictions or fabricated environmental statistics.
 
 ## Run locally
 
-From the project root:
+From this directory:
 
 ```bash
-cd frontend
 npm install
 cp .env.example .env
 npm run dev
 ```
 
-The frontend runs at <http://127.0.0.1:5173>. Keep the FastAPI backend running
-in a separate terminal at <http://127.0.0.1:8000>. The API address is configured
-with `VITE_API_BASE_URL` in the local `.env` file. No database credentials
-belong in frontend environment variables.
+The frontend runs at <http://127.0.0.1:5173>. Run the FastAPI backend separately
+at <http://127.0.0.1:8000>. `VITE_API_BASE_URL` can override the API address;
+database credentials do not belong in frontend environment variables.
 
-## Dashboard features
+## Current capability status
 
-- Prediction totals by sentiment.
-- Text sentiment analysis with the saved prediction ID.
-- Sentiment distribution pie and bar charts.
-- Recent prediction history with loading and error messages.
+Public Bluesky text and post metadata can be searched by keyword. Environmental
+hazard detection, image analysis, multimodal analysis, sentiment analysis,
+post persistence, and analytical charts are not yet implemented.
 
-The current backend does not return a confidence score, so the dashboard does
-not invent or display one.
+Run frontend checks from the repository root:
+
+```bash
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```

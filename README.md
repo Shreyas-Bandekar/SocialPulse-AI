@@ -1,3 +1,54 @@
 # SocialPulse AI
 
-SocialPulse AI is a web-based social media analytics platform for sentiment analysis and public Bluesky post exploration. It combines a React dashboard, FastAPI backend, PostgreSQL storage, and a production-trained LinearSVC sentiment model.
+SocialPulse AI is an environmental social media analytics research platform for
+environmental hazard detection and public sentiment analysis using text and
+images.
+
+## Current implementation
+
+- React + Vite frontend for public Bluesky keyword search.
+- FastAPI endpoint for Bluesky search and cursor pagination.
+- PostgreSQL connection health reporting.
+- Explicit UI status for analysis modules that are not implemented yet.
+
+Environmental hazard classification, image analysis, multimodal analysis,
+sentiment analysis, persistence of environmental posts, and environmental
+dashboard statistics are **not implemented**. Search results are not predictions.
+
+The datasets, models, and notebooks currently in the repository are the earlier
+sentiment-analysis materials. They are retained as reference assets and are not
+loaded by the current application. Replacement research materials are expected
+to be added later.
+
+## Run locally
+
+Configure PostgreSQL in `.env` using [.env.example](.env.example), then start
+the backend from the repository root:
+
+```bash
+python -m pip install -r backend/requirements.txt
+python -m uvicorn app.main:app --app-dir backend --reload
+```
+
+In another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend runs at <http://127.0.0.1:5173>; the API runs at
+<http://127.0.0.1:8000>. Without PostgreSQL, the API starts in degraded mode;
+Bluesky search remains available.
+
+## Checks
+
+```bash
+PYTHONPATH=backend python -m pytest backend/tests -q
+npm --prefix frontend run lint
+npm --prefix frontend run build
+```
+
+See [backend/README.md](backend/README.md), [frontend/README.md](frontend/README.md),
+and [docs/architecture.md](docs/architecture.md) for details.
