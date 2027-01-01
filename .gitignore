@@ -32,3 +32,8 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Generated model evaluation outputs
+/models/clip_damage.json
+/models/clip_humanitarian.json
+/models/final_results.csv
